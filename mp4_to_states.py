@@ -11,8 +11,8 @@ from collections import deque
 import cv2
 from PIL import Image, ImageFilter
 
-TARGET_W        = 24
-TARGET_H_RASTER = 12
+TARGET_W        = 16
+TARGET_H_RASTER = 8
 TARGET_H_PX     = TARGET_H_RASTER * 2
 MAX_FRAMES      = 8
 FPS_TICK_MS     = 220   # plugin tick interval
@@ -106,8 +106,11 @@ def process_mp4(path):
     encoded = []
     for i, raw in enumerate(sampled):
         img = Image.fromarray(raw).convert('RGBA')
+        # crop to top 55% — head/face reads best at small terminal sizes
+        w, h = img.size
+        img = img.crop((0, 0, w, int(h * 0.55)))
         img = remove_white_bg(img)
-        # two-stage resize: LANCZOS to 2x, then NEAREST to snap hard edges
+        # two-stage resize for crispness
         mid_w, mid_h = TARGET_W * 4, TARGET_H_PX * 4
         img = img.resize((mid_w, mid_h), Image.LANCZOS)
         img = img.filter(ImageFilter.UnsharpMask(radius=1, percent=200, threshold=2))
