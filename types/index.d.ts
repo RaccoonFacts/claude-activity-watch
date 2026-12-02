@@ -1,0 +1,17 @@
+export type ActivityEvent = {
+  id: string
+  kind: 'tool' | 'agent'
+  name: string
+  label: string
+  isDone: boolean
+  startMs: number
+  durationMs?: number
+}
+
+declare module 'claude-code' {
+  interface PluginState {
+    'activity-watch': {
+      events: Shaped<ActivityEvent[]>
+    }
+  }
+}

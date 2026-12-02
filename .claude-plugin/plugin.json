@@ -1,0 +1,6 @@
+{
+  "name": "activity-watch",
+  "version": "0.1.0",
+  "description": "Live pane showing tool calls and agent spawns with status line",
+  "types": "./types/index.d.ts"
+}

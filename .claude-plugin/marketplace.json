@@ -1,0 +1,10 @@
+{
+  "name": "activity-watch-marketplace",
+  "owner": { "name": "RaccoonFacts" },
+  "mods": [
+    {
+      "mod": "activity-watch",
+      "source": "."
+    }
+  ]
+}
