@@ -9,15 +9,15 @@ export const GIRL_H = 10   // Raster rows (10×2 = 20 pixel rows)
 const PALETTE: Record<number, number> = {
   1:  0x151010,  // near-black outline
   2:  0xFFE4C8,  // skin
-  3:  0xDD2040,  // hair vivid red
-  4:  0xFF7090,  // hair highlight pink
-  5:  0xCC1028,  // iris red
-  6:  0x600008,  // pupil dark
+  3:  0xD97757,  // hair vivid orange (Claude brand orange)
+  4:  0xF5A060,  // hair highlight light orange
+  5:  0x4878C8,  // iris blue (classic orange/blue anime contrast)
+  6:  0x0C1428,  // pupil deep blue-black
   7:  0x2D3550,  // dark jacket
   8:  0xF0F0F8,  // shirt/white
   9:  0xFFB0C4,  // blush pink
-  10: 0xF0D060,  // ahoge highlight gold
-  11: 0xBB1830,  // hair shadow deeper red
+  10: 0xF0C840,  // ahoge highlight gold
+  11: 0xAA5030,  // hair shadow deeper orange-brown
 }
 
 // ── Shared head rows (0–6, same in every frame) ──────────────────
@@ -27,8 +27,8 @@ const H = [
   [0,0,1,3,3,3,3,3,3,3,3,3,1,0,0,0],   // 2  hair top
   [0,1,3,3,3,3,2,2,2,3,3,3,3,1,0,0],   // 3  hair + forehead peek
   [3,3,3,2,2,2,2,2,2,2,2,2,3,3,0,0],   // 4  face wide, hair at sides
-  [3,3,2,5,5,5,2,2,5,5,5,2,3,3,0,0],   // 5  big chibi eyes (iris)
-  [3,3,2,5,6,5,2,2,5,6,5,2,3,3,0,0],   // 6  pupils (col 4 & 9)
+  [3,3,2,5,5,5,2,2,5,5,5,2,3,3,0,0],   // 5  big chibi eyes (iris blue)
+  [3,3,2,5,6,5,2,2,5,6,5,2,3,3,0,0],   // 6  pupils
 ]
 
 // ── Blink head (replaces rows 5–6 of H) ─────────────────────────
@@ -57,7 +57,7 @@ const BODY = [
 // IDLE — neutral calm
 const F_IDLE = [
   [3,3,9,5,5,5,2,2,5,5,5,9,3,3,0,0],   // 7  eye bottom + blush at cheeks
-  [3,3,2,2,2,2,2,2,2,2,2,2,3,3,0,0],   // 8  neutral (no mouth mark)
+  [3,3,2,2,2,2,2,2,2,2,2,2,3,3,0,0],   // 8  neutral
   [3,3,2,2,2,2,2,2,2,2,2,2,3,3,0,0],   // 9  chin
   ...BODY,
 ]
@@ -65,7 +65,7 @@ const F_IDLE = [
 // TOOL — working, concentrated (small determined line mouth)
 const F_WORK = [
   [3,3,9,5,5,5,2,2,5,5,5,9,3,3,0,0],   // 7  eye bottom + blush
-  [3,3,2,2,2,2,1,2,2,2,2,2,3,3,0,0],   // 8  small straight line at col 6
+  [3,3,2,2,2,2,1,2,2,2,2,2,3,3,0,0],   // 8  small straight line mouth
   [3,3,2,2,2,2,2,2,2,2,2,2,3,3,0,0],   // 9  chin
   ...BODY,
 ]

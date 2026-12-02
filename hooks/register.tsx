@@ -27,6 +27,11 @@ const tokensAtom = atom(
   { input: 0, output: 0 },
 )
 
+const thinkingAtom = atom(
+  { plugin: 'activity-watch', key: 'thinking' } as const,
+  '',
+)
+
 let seq       = 0
 let blinkTick = 0
 
@@ -51,7 +56,7 @@ function labelFor(e: Record<string, unknown>): string {
   for (const k of ['command', 'file_path', 'pattern', 'path', 'prompt', 'query']) {
     const v = e[k]
     if (typeof v === 'string' && v.length > 0)
-      return v.replace(/\n/g, ' ').slice(0, 50)
+      return v.replace(/\n/g, ' ').slice(0, 60)
   }
   return ''
 }
@@ -69,14 +74,16 @@ function durColor(ms?: number): string | undefined {
   return undefined
 }
 
+// kawaii bouncing bar: sparkles for tools, hearts for agents
 function bar(frameN: number, width: number, isAgent: boolean): string {
-  const blockW = Math.max(4, Math.floor(width * 0.3))
+  const blockW = Math.max(3, Math.floor(width * 0.28))
   const travel = width - blockW
   const raw    = (frameN * 2) % (travel * 2)
   const pos    = raw < travel ? raw : travel * 2 - raw
-  const filled = isAgent ? '▓' : '█'
+  const filled = isAgent ? '♥' : '✦'
+  const empty  = isAgent ? '♡' : '✧'
   return Array.from({ length: width }, (_, i) =>
-    i >= pos && i < pos + blockW ? filled : '░',
+    i >= pos && i < pos + blockW ? filled : empty,
   ).join('')
 }
 
@@ -92,10 +99,10 @@ function extractUsage(r: unknown): { input: number; output: number } | null {
 }
 
 const STATUS: Record<GirlState, string> = {
-  idle:  'idle',
-  tool:  'working',
-  agent: '✦ agent',
-  done:  '✓ done',
+  idle:  'idle zzz',
+  tool:  'working!',
+  agent: '✦ agent!',
+  done:  '✓ done~',
 }
 
 const STATUS_COLOR: Record<GirlState, string> = {
@@ -111,7 +118,7 @@ export const register: Register = on => {
     await $.command.register({ name: 'activity-up',    description: 'Scroll activity pane up (older events)' })
     await $.command.register({ name: 'activity-down',  description: 'Scroll activity pane down (newer events)' })
     await $.command.register({ name: 'activity-clear', description: 'Clear activity history' })
-    void $.ui.open({ id: PANE, title: 'Activity' })
+    void $.ui.open({ id: PANE, title: '✦ activity', position: 'top' })
 
     $.clock.every(220, async () => {
       blinkTick = (blinkTick + 1) % 22
@@ -122,7 +129,7 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'activity' }, async $ => {
-    void $.ui.open({ id: PANE, title: 'Activity' })
+    void $.ui.open({ id: PANE, title: '✦ activity', position: 'top' })
     return { text: '' }
   })
 
@@ -140,6 +147,7 @@ export const register: Register = on => {
   on('command.run', { command: 'activity-clear' }, async $ => {
     await update($, events, () => [])
     await update($, scrollAtom, () => 0)
+    await update($, thinkingAtom, () => '')
     return { text: 'Activity cleared.' }
   })
 
@@ -147,12 +155,14 @@ export const register: Register = on => {
     const id      = `a${seq++}`
     const startMs = Date.now()
     const name    = e.subagentType ?? 'agent'
-    const label   = e.description ?? e.prompt.replace(/\n/g, ' ').slice(0, 50)
+    const label   = e.description ?? e.prompt.replace(/\n/g, ' ').slice(0, 60)
     await update($, events, l => [...l, { id, kind: 'agent', name, label, isDone: false, startMs }].slice(-200))
     await update($, scrollAtom, () => 0)
+    await update($, thinkingAtom, () => `${name}: ${label}`)
     $.ui.status(`✦ ${name}`)
     const result = await next(e)
     await update($, events, l => l.map(x => x.id === id ? { ...x, isDone: true, durationMs: Date.now() - startMs } : x))
+    await update($, thinkingAtom, () => '')
     $.ui.status(undefined)
     const usage = extractUsage(result)
     if (usage) {
@@ -168,9 +178,12 @@ export const register: Register = on => {
     const name    = shortName(e.tool)
     const label   = labelFor(e as unknown as Record<string, unknown>)
     await update($, events, l => [...l, { id, kind: 'tool', name, label, isDone: false, startMs }].slice(-200))
+    await update($, scrollAtom, () => 0)
+    await update($, thinkingAtom, () => label ? `${name} · ${label}` : name)
     $.ui.status(name)
     const result = await next(e)
     await update($, events, l => l.map(x => x.id === id ? { ...x, isDone: true, durationMs: Date.now() - startMs } : x))
+    await update($, thinkingAtom, () => '')
     $.ui.status(undefined)
     const usage = extractUsage(result)
     if (usage) {
@@ -184,24 +197,26 @@ export const register: Register = on => {
 
     const tickVal = await read($, tick)  // subscribe for 220ms live refresh
 
-    const list      = await read($, events)
-    const scrollOff = await read($, scrollAtom)
-    const tok       = await read($, tokensAtom)
-    const state     = girlState(list)
+    const list        = await read($, events)
+    const scrollOff   = await read($, scrollAtom)
+    const tok         = await read($, tokensAtom)
+    const thinking    = await read($, thinkingAtom)
+    const state       = girlState(list)
     const shouldBlink = (state === 'idle' || state === 'tool') && blinkTick === 0
-    const cells     = shouldBlink ? BLINK_FRAME : STATE_FRAMES[state]
-    const sc        = STATUS_COLOR[state]
-    const now       = Date.now()
+    const cells       = shouldBlink ? BLINK_FRAME : STATE_FRAMES[state]
+    const sc          = STATUS_COLOR[state]
+    const now         = Date.now()
 
     const viewRows  = e.viewport?.rows ?? 24
     const viewCols  = e.viewport?.columns ?? 80
-    const barW      = Math.max(12, Math.min(viewCols - 22, 30))
-    const feedRows  = Math.max(2, viewRows - GIRL_H - 6)
+    const barW      = Math.max(12, Math.min(viewCols - 22, 28))
+    const feedRows  = Math.max(2, viewRows - GIRL_H - 7)
 
     // Scroll slice: 0 = most recent, positive = older
     const endIdx    = Math.max(feedRows, list.length - scrollOff)
     const startIdx  = Math.max(0, endIdx - feedRows)
-    const visible   = list.slice(startIdx, endIdx)
+    // newest at top: reverse the visible slice
+    const visible   = list.slice(startIdx, endIdx).reverse()
     const olderCnt  = startIdx
     const newerCnt  = list.length - endIdx
 
@@ -214,7 +229,8 @@ export const register: Register = on => {
       ? now - (runningEvts[runningEvts.length - 1]?.startMs ?? now)
       : 0
 
-    const sep = '─'.repeat(Math.min(viewCols - 2, 44))
+    // cute dotted separator
+    const dotSep = '·˙·'.repeat(Math.floor(Math.min(viewCols - 2, 44) / 3)).slice(0, Math.min(viewCols - 2, 44))
 
     return (
       <Box flexDirection="column" paddingX={1}>
@@ -237,33 +253,44 @@ export const register: Register = on => {
           </Box>
         </Box>
 
-        {/* ── Separator ── */}
-        <Text dimColor>{sep}</Text>
-
-        {/* ── Scroll up indicator ── */}
-        {olderCnt > 0 && (
-          <Text dimColor>{`  ▲ ${olderCnt} older  (/activity-up)`}</Text>
+        {/* ── Thinking indicator ── */}
+        {thinking !== '' && (
+          <Box flexDirection="row" paddingTop={0}>
+            <Text color={ORANGE}>💭 </Text>
+            <Text color={ORANGE} dimColor>{thinking.slice(0, viewCols - 5)}</Text>
+          </Box>
         )}
 
-        {/* ── Activity feed ── */}
+        {/* ── Cute dotted separator ── */}
+        <Text dimColor>{dotSep}</Text>
+
+        {/* ── Scroll down indicator (newer = was at bottom, now means you scrolled away) ── */}
+        {newerCnt > 0 && (
+          <Text color={ORANGE} dimColor>{`  ↑ ${newerCnt} newer  (/activity-down)`}</Text>
+        )}
+
+        {/* ── Activity feed (newest at top) ── */}
         {visible.length === 0 && (
-          <Text dimColor>  no activity yet</Text>
+          <Text dimColor>  no activity yet  (zzz)</Text>
         )}
         {visible.map(ev => {
-          const isAgent = ev.kind === 'agent'
-          const active  = !ev.isDone
+          const isAgent  = ev.kind === 'agent'
+          const active   = !ev.isDone
           const liveEvMs = active ? now - ev.startMs : (ev.durationMs ?? 0)
-          const prefix  = isAgent ? (active ? '◈ ' : '◆ ') : (active ? '▸ ' : '· ')
-          const durStr  = active
+          // ↓ = outgoing call, ↑ = returned result
+          const arrow    = active
+            ? (isAgent ? '⬇ ' : '↓ ')
+            : (isAgent ? '⬆ ' : '↑ ')
+          const durStr   = active
             ? `  ${elapsed(liveEvMs)}`
             : ev.durationMs !== undefined ? `  ${elapsed(ev.durationMs)}` : ''
-          const lbl     = ev.label
-            ? `  ${ev.label.slice(0, viewCols - 20)}`
+          const lbl      = ev.label
+            ? `  ${ev.label.slice(0, viewCols - 22)}`
             : ''
-          const color   = active
+          const color    = active
             ? (isAgent ? 'cyan' : 'yellow')
             : durColor(ev.durationMs)
-          const lineBar = active ? bar(tickVal, barW, isAgent) : null
+          const lineBar  = active ? bar(tickVal, barW, isAgent) : null
 
           return (
             <Box key={ev.id} flexDirection="column">
@@ -272,20 +299,20 @@ export const register: Register = on => {
                 bold={active && isAgent}
                 dimColor={!active && color == null}
               >
-                {prefix}{ev.name.slice(0, 14).padEnd(14)}{durStr}{lbl}
+                {arrow}{ev.name.slice(0, 14).padEnd(14)}{durStr}{lbl}
               </Text>
               {lineBar !== null && (
                 <Box paddingLeft={3}>
-                  <Text color={color} dimColor>{lineBar}</Text>
+                  <Text color={isAgent ? 'cyan' : 'yellow'} dimColor>{lineBar}</Text>
                 </Box>
               )}
             </Box>
           )
         })}
 
-        {/* ── Scroll down indicator ── */}
-        {newerCnt > 0 && (
-          <Text dimColor>{`  ▼ ${newerCnt} newer  (/activity-down)`}</Text>
+        {/* ── Scroll up indicator (older events below) ── */}
+        {olderCnt > 0 && (
+          <Text color={ORANGE} dimColor>{`  ↓ ${olderCnt} older  (/activity-up)`}</Text>
         )}
 
       </Box>

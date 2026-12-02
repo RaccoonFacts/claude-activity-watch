@@ -14,6 +14,7 @@ declare module 'claude-code' {
       events: Shaped<ActivityEvent[]>
       scroll: number
       tick: number
+      thinking: string
     }
   }
 }
