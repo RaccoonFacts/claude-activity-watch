@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 import type { ActivityEvent } from '../types'
-import { GIRL_FRAMES, GIRL_W, GIRL_H } from './girl'
+import { DANCE_FRAMES, BLINK_FRAME, GIRL_W, GIRL_H } from './girl'
 
 const PANE   = 'activity-watch'
 const PINK   = '#F472B6'
@@ -15,6 +15,7 @@ const events = atom(
 
 let seq        = 0
 let girlFrame  = 0
+let blinkTick  = 0
 
 type GirlState = 'idle' | 'tool' | 'agent' | 'done'
 
@@ -83,12 +84,9 @@ export const register: Register = on => {
 
     $.clock.every(220, async () => {
       girlFrame = (girlFrame + 1) % 4
-      const list   = await read($, events)
-      const state  = girlState(list)
-      const cells  = GIRL_FRAMES[state]?.[girlFrame]
-      if (cells) {
-        await $.ui.blit({ requestId: PANE, key: 'girl', cells, columns: GIRL_W, rows: GIRL_H })
-      }
+      blinkTick = (blinkTick + 1) % 22
+      const cells = blinkTick === 0 ? BLINK_FRAME : DANCE_FRAMES[girlFrame]
+      await $.ui.blit({ requestId: PANE, key: 'girl', cells, columns: GIRL_W, rows: GIRL_H })
     })
 
     return next(e)
@@ -131,7 +129,7 @@ export const register: Register = on => {
 
     const list   = await read($, events)
     const state  = girlState(list)
-    const cells  = GIRL_FRAMES[state]?.[girlFrame] ?? ''
+    const cells  = DANCE_FRAMES[girlFrame] ?? ''
     const sc     = STATUS_COLOR[state]
 
     const viewRows = e.viewport?.rows ?? 24
