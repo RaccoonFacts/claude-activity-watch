@@ -9,11 +9,11 @@ export const GIRL_H = 10   // Raster rows (10×2 = 20 pixel rows)
 const PALETTE: Record<number, number> = {
   1:  0x1A1A2E,  // outline / dark
   2:  0xFFD0A0,  // skin
-  3:  0xD97757,  // hair  — Claude orange
+  3:  0xFF7043,  // hair  — vivid Claude orange
   4:  0xFFB0C8,  // cat ear inner — pink
   5:  0x22C55E,  // eye green
   6:  0x14532D,  // pupil dark green
-  7:  0xFFFFFF,  // white — shirt / socks
+  7:  0xFFF3E0,  // cream — shirt / socks (not stark white)
   8:  0x1D4ED8,  // blue dress
   9:  0xEF4444,  // red — bow / shoes
   10: 0xFFB0B0,  // blush

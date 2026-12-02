@@ -12,7 +12,8 @@ declare module 'claude-code' {
   interface PluginState {
     'activity-watch': {
       events: Shaped<ActivityEvent[]>
-      frame: number
+      scroll: number
+      tick: number
     }
   }
 }

@@ -4,7 +4,6 @@ import type { ActivityEvent } from '../types'
 import { DANCE_FRAMES, BLINK_FRAME, GIRL_W, GIRL_H } from './girl'
 
 const PANE   = 'activity-watch'
-const PINK   = '#F472B6'
 const ORANGE = '#D97757'
 
 const events = atom(
@@ -13,9 +12,19 @@ const events = atom(
   { shape: 'events-1' },
 )
 
-let seq        = 0
-let girlFrame  = 0
-let blinkTick  = 0
+const scrollAtom = atom(
+  { plugin: 'activity-watch', key: 'scroll' } as const,
+  0,
+)
+
+const tick = atom(
+  { plugin: 'activity-watch', key: 'tick' } as const,
+  0,
+)
+
+let seq       = 0
+let girlFrame = 0
+let blinkTick = 0
 
 type GirlState = 'idle' | 'tool' | 'agent' | 'done'
 
@@ -24,36 +33,6 @@ function girlState(list: ActivityEvent[]): GirlState {
   if (active.length === 0) return list.length > 0 ? 'done' : 'idle'
   if (active.some(e => e.kind === 'agent')) return 'agent'
   return 'tool'
-}
-
-function activeLabel(list: ActivityEvent[]): string {
-  const a = list.filter(e => !e.isDone)
-  return a.length > 0 ? (a[a.length - 1]?.name ?? '') : ''
-}
-
-const STATUS: Record<GirlState, string> = {
-  idle:  'waiting...',
-  tool:  'working!',
-  agent: '✦ agent!',
-  done:  '✓ done!',
-}
-
-const STATUS_COLOR: Record<GirlState, string> = {
-  idle:  ORANGE,
-  tool:  'yellow',
-  agent: 'cyan',
-  done:  'green',
-}
-
-function bar(frameN: number, width: number, isAgent: boolean): string {
-  const blockW = Math.max(4, Math.floor(width * 0.3))
-  const travel = width - blockW
-  const raw    = (frameN * 2) % (travel * 2)
-  const pos    = raw < travel ? raw : travel * 2 - raw
-  const filled = isAgent ? '▓' : '█'
-  return Array.from({ length: width }, (_, i) =>
-    i >= pos && i < pos + blockW ? filled : '░',
-  ).join('')
 }
 
 function shortName(tool: string): string {
@@ -68,25 +47,61 @@ function labelFor(e: Record<string, unknown>): string {
   for (const k of ['command', 'file_path', 'pattern', 'path', 'prompt', 'query']) {
     const v = e[k]
     if (typeof v === 'string' && v.length > 0)
-      return v.replace(/\n/g, ' ').slice(0, 52)
+      return v.replace(/\n/g, ' ').slice(0, 50)
   }
   return ''
 }
 
 function elapsed(ms: number): string {
-  return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`
+  if (ms < 1000) return `${ms}ms`
+  if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`
+  return `${Math.floor(ms / 60000)}m${Math.floor((ms % 60000) / 1000)}s`
+}
+
+function durColor(ms?: number): string | undefined {
+  if (ms === undefined) return undefined
+  if (ms > 30000) return 'magenta'
+  if (ms > 5000)  return 'yellow'
+  return undefined
+}
+
+function bar(frameN: number, width: number, isAgent: boolean): string {
+  const blockW = Math.max(4, Math.floor(width * 0.3))
+  const travel = width - blockW
+  const raw    = (frameN * 2) % (travel * 2)
+  const pos    = raw < travel ? raw : travel * 2 - raw
+  const filled = isAgent ? '▓' : '█'
+  return Array.from({ length: width }, (_, i) =>
+    i >= pos && i < pos + blockW ? filled : '░',
+  ).join('')
+}
+
+const STATUS: Record<GirlState, string> = {
+  idle:  'idle',
+  tool:  'working',
+  agent: '✦ agent',
+  done:  '✓ done',
+}
+
+const STATUS_COLOR: Record<GirlState, string> = {
+  idle:  ORANGE,
+  tool:  'yellow',
+  agent: 'cyan',
+  done:  'green',
 }
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'activity', description: 'Open activity watch pane' })
+    await $.command.register({ name: 'activity',       description: 'Open activity watch pane' })
+    await $.command.register({ name: 'activity-up',    description: 'Scroll activity pane up (older events)' })
+    await $.command.register({ name: 'activity-down',  description: 'Scroll activity pane down (newer events)' })
+    await $.command.register({ name: 'activity-clear', description: 'Clear activity history' })
     void $.ui.open({ id: PANE, title: 'Activity' })
 
     $.clock.every(220, async () => {
       girlFrame = (girlFrame + 1) % 4
       blinkTick = (blinkTick + 1) % 22
-      const cells = blinkTick === 0 ? BLINK_FRAME : DANCE_FRAMES[girlFrame]
-      await $.ui.blit({ requestId: PANE, key: 'girl', cells, columns: GIRL_W, rows: GIRL_H })
+      await update($, tick, n => (n + 1) % 999999)
     })
 
     return next(e)
@@ -94,15 +109,33 @@ export const register: Register = on => {
 
   on('command.run', { command: 'activity' }, async $ => {
     void $.ui.open({ id: PANE, title: 'Activity' })
-    return { text: 'Activity pane opened.' }
+    return { text: '' }
+  })
+
+  on('command.run', { command: 'activity-up' }, async $ => {
+    const list = await read($, events)
+    await update($, scrollAtom, n => Math.min(Math.max(0, list.length - 1), n + 8))
+    return { text: '' }
+  })
+
+  on('command.run', { command: 'activity-down' }, async $ => {
+    await update($, scrollAtom, n => Math.max(0, n - 8))
+    return { text: '' }
+  })
+
+  on('command.run', { command: 'activity-clear' }, async $ => {
+    await update($, events, () => [])
+    await update($, scrollAtom, () => 0)
+    return { text: 'Activity cleared.' }
   })
 
   on('agent.spawn', async ($, e, next) => {
     const id      = `a${seq++}`
     const startMs = Date.now()
     const name    = e.subagentType ?? 'agent'
-    const label   = e.description ?? e.prompt.replace(/\n/g, ' ').slice(0, 52)
-    await update($, events, l => [...l, { id, kind: 'agent', name, label, isDone: false, startMs }].slice(-150))
+    const label   = e.description ?? e.prompt.replace(/\n/g, ' ').slice(0, 50)
+    await update($, events, l => [...l, { id, kind: 'agent', name, label, isDone: false, startMs }].slice(-200))
+    await update($, scrollAtom, () => 0)
     $.ui.status(`✦ ${name}`)
     const result = await next(e)
     await update($, events, l => l.map(x => x.id === id ? { ...x, isDone: true, durationMs: Date.now() - startMs } : x))
@@ -116,7 +149,7 @@ export const register: Register = on => {
     const startMs = Date.now()
     const name    = shortName(e.tool)
     const label   = labelFor(e as unknown as Record<string, unknown>)
-    await update($, events, l => [...l, { id, kind: 'tool', name, label, isDone: false, startMs }].slice(-150))
+    await update($, events, l => [...l, { id, kind: 'tool', name, label, isDone: false, startMs }].slice(-200))
     $.ui.status(name)
     const result = await next(e)
     await update($, events, l => l.map(x => x.id === id ? { ...x, isDone: true, durationMs: Date.now() - startMs } : x))
@@ -127,50 +160,92 @@ export const register: Register = on => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Raster } = $.ui.resolve(e)
 
-    const list   = await read($, events)
-    const state  = girlState(list)
-    const cells  = DANCE_FRAMES[girlFrame] ?? ''
-    const sc     = STATUS_COLOR[state]
+    void (await read($, tick))  // subscribe for 220ms live refresh
 
-    const viewRows = e.viewport?.rows ?? 24
-    const viewCols = e.viewport?.columns ?? 80
-    const barW     = Math.max(14, Math.min(viewCols - 24, 36))
-    const actRows  = Math.max(1, viewRows - GIRL_H - 4)
-    const visible  = list.slice(-actRows)
+    const list      = await read($, events)
+    const scrollOff = await read($, scrollAtom)
+    const state     = girlState(list)
+    const cells     = blinkTick === 0 ? BLINK_FRAME : (DANCE_FRAMES[girlFrame] ?? '')
+    const sc        = STATUS_COLOR[state]
+    const now       = Date.now()
 
-    const activeName = activeLabel(list)
-    const statusText = STATUS[state] + (activeName ? `  ${activeName}` : '')
+    const viewRows  = e.viewport?.rows ?? 24
+    const viewCols  = e.viewport?.columns ?? 80
+    const barW      = Math.max(12, Math.min(viewCols - 22, 30))
+    const feedRows  = Math.max(2, viewRows - GIRL_H - 6)
+
+    // Scroll slice: 0 = most recent, positive = older
+    const endIdx    = Math.max(feedRows, list.length - scrollOff)
+    const startIdx  = Math.max(0, endIdx - feedRows)
+    const visible   = list.slice(startIdx, endIdx)
+    const olderCnt  = startIdx
+    const newerCnt  = list.length - endIdx
+
+    const runningEvts  = list.filter(ev => !ev.isDone)
+    const doneEvts     = list.filter(ev => ev.isDone)
+    const activeAgent  = runningEvts.find(ev => ev.kind === 'agent')
+    const activeTool   = runningEvts.find(ev => ev.kind === 'tool')
+    const statusSub    = activeAgent ? activeAgent.name : activeTool ? activeTool.name : ''
+    const liveMs       = runningEvts.length > 0
+      ? now - (runningEvts[runningEvts.length - 1]?.startMs ?? now)
+      : 0
+
+    const sep = '─'.repeat(Math.min(viewCols - 2, 44))
 
     return (
       <Box flexDirection="column" paddingX={1}>
 
-        {/* ── Girl pixel art + status ── */}
-        <Box flexDirection="row" marginBottom={1} alignItems="center">
+        {/* ── Dancing girl + live status panel ── */}
+        <Box flexDirection="row" alignItems="flex-start">
           <Raster key="girl" columns={GIRL_W} rows={GIRL_H} cells={cells} />
-          <Box flexDirection="column" paddingLeft={2}>
-            <Text color={sc} bold>{statusText}</Text>
-            {state === 'agent' && <Text color="cyan" dimColor>{'✦ ✧ ✦ ✧ ✦'}</Text>}
+          <Box flexDirection="column" paddingLeft={2} paddingTop={1}>
+            <Text color={sc} bold>{STATUS[state]}</Text>
+            {statusSub !== '' && <Text color={sc}>{statusSub}</Text>}
+            <Text> </Text>
+            <Text dimColor>{`${runningEvts.length} running`}</Text>
+            <Text dimColor>{`${list.filter(e => e.kind === 'tool').length}t · ${list.filter(e => e.kind === 'agent').length}a · ${doneEvts.length} done`}</Text>
+            {runningEvts.length > 0 && (
+              <Text color="yellow">{`⏱  ${elapsed(liveMs)}`}</Text>
+            )}
           </Box>
         </Box>
 
         {/* ── Separator ── */}
-        <Text dimColor>{'─'.repeat(Math.min(viewCols - 2, 42))}</Text>
+        <Text dimColor>{sep}</Text>
+
+        {/* ── Scroll up indicator ── */}
+        {olderCnt > 0 && (
+          <Text dimColor>{`  ▲ ${olderCnt} older  (/activity-up)`}</Text>
+        )}
 
         {/* ── Activity feed ── */}
-        {visible.length === 0 && <Text dimColor>  no activity yet</Text>}
+        {visible.length === 0 && (
+          <Text dimColor>  no activity yet</Text>
+        )}
         {visible.map(ev => {
           const isAgent = ev.kind === 'agent'
-          const running = !ev.isDone
-          const prefix  = isAgent ? (running ? '◈ ' : '◆ ') : running ? '▸ ' : '· '
-          const dur     = ev.durationMs !== undefined ? `  (${elapsed(ev.durationMs)})` : ''
-          const lbl     = ev.label ? `  ${ev.label}` : ''
-          const color   = running ? (isAgent ? 'cyan' : 'yellow') : undefined
-          const lineBar = running ? bar(girlFrame, barW, isAgent) : null
+          const active  = !ev.isDone
+          const liveEvMs = active ? now - ev.startMs : (ev.durationMs ?? 0)
+          const prefix  = isAgent ? (active ? '◈ ' : '◆ ') : (active ? '▸ ' : '· ')
+          const durStr  = active
+            ? `  ${elapsed(liveEvMs)}`
+            : ev.durationMs !== undefined ? `  ${elapsed(ev.durationMs)}` : ''
+          const lbl     = ev.label
+            ? `  ${ev.label.slice(0, viewCols - 20)}`
+            : ''
+          const color   = active
+            ? (isAgent ? 'cyan' : 'yellow')
+            : durColor(ev.durationMs)
+          const lineBar = active ? bar(girlFrame, barW, isAgent) : null
 
           return (
             <Box key={ev.id} flexDirection="column">
-              <Text color={color} bold={running && isAgent} dimColor={!running}>
-                {prefix}{ev.name.padEnd(14)}{lbl}{dur}
+              <Text
+                color={color}
+                bold={active && isAgent}
+                dimColor={!active && color == null}
+              >
+                {prefix}{ev.name.slice(0, 14).padEnd(14)}{durStr}{lbl}
               </Text>
               {lineBar !== null && (
                 <Box paddingLeft={3}>
@@ -180,6 +255,11 @@ export const register: Register = on => {
             </Box>
           )
         })}
+
+        {/* ── Scroll down indicator ── */}
+        {newerCnt > 0 && (
+          <Text dimColor>{`  ▼ ${newerCnt} newer  (/activity-down)`}</Text>
+        )}
 
       </Box>
     )
