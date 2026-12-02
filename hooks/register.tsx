@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 import type { ActivityEvent } from '../types'
-import { DANCE_FRAMES, BLINK_FRAME, GIRL_W, GIRL_H } from './girl'
+import { STATE_FRAMES, BLINK_FRAME, GIRL_W, GIRL_H } from './girl'
 
 const PANE   = 'activity-watch'
 const ORANGE = '#D97757'
@@ -22,8 +22,12 @@ const tick = atom(
   0,
 )
 
+const tokensAtom = atom(
+  { plugin: 'activity-watch', key: 'tokens' } as const,
+  { input: 0, output: 0 },
+)
+
 let seq       = 0
-let girlFrame = 0
 let blinkTick = 0
 
 type GirlState = 'idle' | 'tool' | 'agent' | 'done'
@@ -76,6 +80,17 @@ function bar(frameN: number, width: number, isAgent: boolean): string {
   ).join('')
 }
 
+function extractUsage(r: unknown): { input: number; output: number } | null {
+  if (!r || typeof r !== 'object') return null
+  const rr = r as Record<string, unknown>
+  const u = rr['usage'] ?? rr['token_usage'] ?? rr['tokens']
+  if (!u || typeof u !== 'object') return null
+  const uu = u as Record<string, unknown>
+  const input  = Number(uu['input_tokens']  ?? uu['input']  ?? 0)
+  const output = Number(uu['output_tokens'] ?? uu['output'] ?? 0)
+  return (input + output) > 0 ? { input, output } : null
+}
+
 const STATUS: Record<GirlState, string> = {
   idle:  'idle',
   tool:  'working',
@@ -99,7 +114,6 @@ export const register: Register = on => {
     void $.ui.open({ id: PANE, title: 'Activity' })
 
     $.clock.every(220, async () => {
-      girlFrame = (girlFrame + 1) % 4
       blinkTick = (blinkTick + 1) % 22
       await update($, tick, n => (n + 1) % 999999)
     })
@@ -140,6 +154,10 @@ export const register: Register = on => {
     const result = await next(e)
     await update($, events, l => l.map(x => x.id === id ? { ...x, isDone: true, durationMs: Date.now() - startMs } : x))
     $.ui.status(undefined)
+    const usage = extractUsage(result)
+    if (usage) {
+      await update($, tokensAtom, t => ({ input: t.input + usage.input, output: t.output + usage.output }))
+    }
     return result
   })
 
@@ -154,18 +172,24 @@ export const register: Register = on => {
     const result = await next(e)
     await update($, events, l => l.map(x => x.id === id ? { ...x, isDone: true, durationMs: Date.now() - startMs } : x))
     $.ui.status(undefined)
+    const usage = extractUsage(result)
+    if (usage) {
+      await update($, tokensAtom, t => ({ input: t.input + usage.input, output: t.output + usage.output }))
+    }
     return result
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Raster } = $.ui.resolve(e)
 
-    void (await read($, tick))  // subscribe for 220ms live refresh
+    const tickVal = await read($, tick)  // subscribe for 220ms live refresh
 
     const list      = await read($, events)
     const scrollOff = await read($, scrollAtom)
+    const tok       = await read($, tokensAtom)
     const state     = girlState(list)
-    const cells     = blinkTick === 0 ? BLINK_FRAME : (DANCE_FRAMES[girlFrame] ?? '')
+    const shouldBlink = (state === 'idle' || state === 'tool') && blinkTick === 0
+    const cells     = shouldBlink ? BLINK_FRAME : STATE_FRAMES[state]
     const sc        = STATUS_COLOR[state]
     const now       = Date.now()
 
@@ -195,7 +219,7 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column" paddingX={1}>
 
-        {/* ── Dancing girl + live status panel ── */}
+        {/* ── Chibi girl + live status panel ── */}
         <Box flexDirection="row" alignItems="flex-start">
           <Raster key="girl" columns={GIRL_W} rows={GIRL_H} cells={cells} />
           <Box flexDirection="column" paddingLeft={2} paddingTop={1}>
@@ -203,7 +227,10 @@ export const register: Register = on => {
             {statusSub !== '' && <Text color={sc}>{statusSub}</Text>}
             <Text> </Text>
             <Text dimColor>{`${runningEvts.length} running`}</Text>
-            <Text dimColor>{`${list.filter(e => e.kind === 'tool').length}t · ${list.filter(e => e.kind === 'agent').length}a · ${doneEvts.length} done`}</Text>
+            <Text dimColor>{`${list.filter(e => e.kind === 'tool').length} tools  ${list.filter(e => e.kind === 'agent').length} agents  ${doneEvts.length} done`}</Text>
+            {(tok.input + tok.output) > 0 && (
+              <Text dimColor>{`tokens: ${(tok.input + tok.output).toLocaleString()}`}</Text>
+            )}
             {runningEvts.length > 0 && (
               <Text color="yellow">{`⏱  ${elapsed(liveMs)}`}</Text>
             )}
@@ -236,7 +263,7 @@ export const register: Register = on => {
           const color   = active
             ? (isAgent ? 'cyan' : 'yellow')
             : durColor(ev.durationMs)
-          const lineBar = active ? bar(girlFrame, barW, isAgent) : null
+          const lineBar = active ? bar(tickVal, barW, isAgent) : null
 
           return (
             <Box key={ev.id} flexDirection="column">
