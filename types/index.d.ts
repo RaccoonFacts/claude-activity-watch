@@ -15,6 +15,9 @@ declare module 'claude-code' {
       scroll: number
       tick: number
       thinking: string
+      tokens: { input: number; output: number }
+      danceVariant: number
+      lastDone: number
     }
   }
 }
