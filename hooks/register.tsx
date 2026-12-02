@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 import type { ActivityEvent } from '../types'
-import { STATE_FRAMES, BLINK_FRAME, GIRL_W, GIRL_H } from './girl'
+import { GIF_FRAMES, TICK_DIVISOR, GIRL_W, GIRL_H } from './girl'
 
 const PANE   = 'activity-watch'
 const ORANGE = '#D97757'
@@ -32,8 +32,7 @@ const thinkingAtom = atom(
   '',
 )
 
-let seq       = 0
-let blinkTick = 0
+let seq = 0
 
 type GirlState = 'idle' | 'tool' | 'agent' | 'done'
 
@@ -121,7 +120,6 @@ export const register: Register = on => {
     void $.ui.open({ id: PANE, title: '✦ activity', position: 'top' })
 
     $.clock.every(220, async () => {
-      blinkTick = (blinkTick + 1) % 22
       await update($, tick, n => (n + 1) % 999999)
     })
 
@@ -197,15 +195,15 @@ export const register: Register = on => {
 
     const tickVal = await read($, tick)  // subscribe for 220ms live refresh
 
-    const list        = await read($, events)
-    const scrollOff   = await read($, scrollAtom)
-    const tok         = await read($, tokensAtom)
-    const thinking    = await read($, thinkingAtom)
-    const state       = girlState(list)
-    const shouldBlink = (state === 'idle' || state === 'tool') && blinkTick === 0
-    const cells       = shouldBlink ? BLINK_FRAME : STATE_FRAMES[state]
-    const sc          = STATUS_COLOR[state]
-    const now         = Date.now()
+    const list      = await read($, events)
+    const scrollOff = await read($, scrollAtom)
+    const tok       = await read($, tokensAtom)
+    const thinking  = await read($, thinkingAtom)
+    const state     = girlState(list)
+    const sc        = STATUS_COLOR[state]
+    const now       = Date.now()
+    // Animate through actual GIF frames
+    const cells     = GIF_FRAMES[Math.floor(tickVal / TICK_DIVISOR) % GIF_FRAMES.length]!
 
     const viewRows  = e.viewport?.rows ?? 24
     const viewCols  = e.viewport?.columns ?? 80
