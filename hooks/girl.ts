@@ -8,26 +8,26 @@ export const GIRL_H = 10   // Raster rows (10×2 = 20 pixel rows)
 // Color palette  (0 = transparent / terminal default bg)
 const PALETTE: Record<number, number> = {
   1:  0x151010,  // near-black outline
-  2:  0xFFE4C8,  // skin
+  2:  0xFFF0E0,  // skin (very pale, like reference)
   3:  0xD97757,  // hair vivid orange (Claude brand orange)
   4:  0xF5A060,  // hair highlight light orange
-  5:  0x4878C8,  // iris blue (classic orange/blue anime contrast)
-  6:  0x0C1428,  // pupil deep blue-black
-  7:  0x2D3550,  // dark jacket
+  5:  0xCC2030,  // iris dark red (matches reference character)
+  6:  0x600008,  // pupil deep dark
+  7:  0x2A3028,  // dark olive jacket (matches reference)
   8:  0xF0F0F8,  // shirt/white
   9:  0xFFB0C4,  // blush pink
-  10: 0xF0C840,  // ahoge highlight gold
+  10: 0xF5E890,  // ahoge cream highlight (matches reference's cream streaks)
   11: 0xAA5030,  // hair shadow deeper orange-brown
 }
 
 // ── Shared head rows (0–6, same in every frame) ──────────────────
 const H = [
-  [0,0,0,0,0,0,1,3,10,1,0,0,0,0,0,0],  // 0  ahoge tip + gold highlight
-  [0,0,0,0,0,1,3,3,3,3,1,0,0,0,0,0],   // 1  ahoge spread
-  [0,0,1,3,3,3,3,3,3,3,3,3,1,0,0,0],   // 2  hair top
-  [0,1,3,3,3,3,2,2,2,3,3,3,3,1,0,0],   // 3  hair + forehead peek
+  [0,0,0,0,0,0,1,3,10,1,0,0,0,0,0,0],  // 0  ahoge tip + cream highlight
+  [0,0,0,0,0,1,3,10,3,3,1,0,0,0,0,0],  // 1  ahoge spread with cream streak
+  [0,0,1,3,3,3,10,3,3,3,3,3,1,0,0,0],  // 2  hair top with cream streak (ref style)
+  [0,1,3,3,3,3,2,2,2,3,10,3,3,1,0,0],  // 3  hair + forehead + cream streak right
   [3,3,3,2,2,2,2,2,2,2,2,2,3,3,0,0],   // 4  face wide, hair at sides
-  [3,3,2,5,5,5,2,2,5,5,5,2,3,3,0,0],   // 5  big chibi eyes (iris blue)
+  [3,3,2,5,5,5,2,2,5,5,5,2,3,3,0,0],   // 5  big chibi eyes (dark red iris)
   [3,3,2,5,6,5,2,2,5,6,5,2,3,3,0,0],   // 6  pupils
 ]
 
@@ -62,10 +62,10 @@ const F_IDLE = [
   ...BODY,
 ]
 
-// TOOL — working, concentrated (small determined line mouth)
+// TOOL — working, pouty/annoyed (× marks above eyes, like reference gif)
 const F_WORK = [
-  [3,3,9,5,5,5,2,2,5,5,5,9,3,3,0,0],   // 7  eye bottom + blush
-  [3,3,2,2,2,2,1,2,2,2,2,2,3,3,0,0],   // 8  small straight line mouth
+  [3,1,9,5,5,5,2,2,5,5,5,9,1,3,0,0],   // 7  × mark above each eye (annoyance marks)
+  [3,3,2,2,2,2,1,1,2,2,2,2,3,3,0,0],   // 8  small pout line
   [3,3,2,2,2,2,2,2,2,2,2,2,3,3,0,0],   // 9  chin
   ...BODY,
 ]
