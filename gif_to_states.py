@@ -48,7 +48,13 @@ def extract_frames(path: str):
 def encode_frame(img_rgba, w, h_raster):
     def to_rgb(px):
         a = px[3] if len(px) > 3 else 255
-        return 0 if a < 128 else (px[0] << 16) | (px[1] << 8) | px[2]
+        if a < 128:
+            return 0
+        r, g, b = px[0], px[1], px[2]
+        # treat near-white as transparent (white MP4 background)
+        if r >= 240 and g >= 240 and b >= 240:
+            return 0
+        return (r << 16) | (g << 8) | b
 
     buf = []
     for r in range(h_raster):
