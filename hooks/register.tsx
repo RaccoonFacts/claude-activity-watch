@@ -8,28 +8,24 @@ const OVERLAY_EXE = 'C:\\Users\\dogis\\ai-workspace\\claude-activity-overlay\\bi
 const STATE_DIR   = (process.env['LOCALAPPDATA'] ?? 'C:\\Users\\dogis\\AppData\\Local') + '\\claude-activity-overlay'
 const STATE_FILE  = STATE_DIR + '\\state.json'
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const _fs:    typeof import('fs')             = (() => { try { return require('fs')             } catch { return null } })()
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const _cp:    typeof import('child_process')  = (() => { try { return require('child_process')  } catch { return null } })()
-
-function launchOverlay() {
+async function launchOverlay() {
   try {
-    if (!_fs || !_cp) return
-    if (!_fs.existsSync(OVERLAY_EXE)) return
-    _cp.spawn(OVERLAY_EXE, [], { detached: true, stdio: 'ignore' }).unref()
+    const fs = await import('fs')
+    const cp = await import('child_process')
+    if (!fs.existsSync(OVERLAY_EXE)) return
+    cp.spawn(OVERLAY_EXE, [], { detached: true, stdio: 'ignore' }).unref()
   } catch {}
 }
 
-function writeOverlayState(payload: {
+async function writeOverlayState(payload: {
   state: string; activeTool: string; thinking: string
   toolCount: number; agentCount: number
   tokenInput: number; tokenOutput: number; totalDone: number
 }) {
   try {
-    if (!_fs) return
-    _fs.mkdirSync(STATE_DIR, { recursive: true })
-    _fs.writeFileSync(STATE_FILE, JSON.stringify(payload))
+    const fs = await import('fs')
+    fs.mkdirSync(STATE_DIR, { recursive: true })
+    fs.writeFileSync(STATE_FILE, JSON.stringify(payload))
   } catch {}
 }
 
@@ -191,7 +187,7 @@ export const register: Register = on => {
     await $.command.register({ name: 'activity-down',  description: 'Scroll feed down' })
     await $.command.register({ name: 'activity-clear', description: 'Clear activity history' })
 
-    launchOverlay()
+    void launchOverlay()
     void $.ui.open({ id: PANE, title: '♥ activity', position: 'bottom' })
 
     $.clock.every(220, async () => {
@@ -214,7 +210,7 @@ export const register: Register = on => {
                       ?? active.find(ev => ev.kind === 'tool')?.name
                       ?? ''
 
-      writeOverlayState({
+      void writeOverlayState({
         state:       moodToOverlayState(mood),
         activeTool,
         thinking,
@@ -230,7 +226,7 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'activity' }, async $ => {
-    launchOverlay()
+    void launchOverlay()
     void $.ui.open({ id: PANE, title: '♥ activity', position: 'bottom' })
     return { text: '' }
   })
