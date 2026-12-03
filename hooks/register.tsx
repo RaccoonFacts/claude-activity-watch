@@ -1,20 +1,23 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 import type { ActivityEvent } from '../types'
-import { spawn }   from 'child_process'
-import fs          from 'fs'
-import path        from 'path'
 
 // ── Overlay paths ─────────────────────────────────────────────────────────────
 
 const OVERLAY_EXE = 'C:\\Users\\dogis\\ai-workspace\\claude-activity-overlay\\bin\\Release\\net8.0-windows\\claude-activity-overlay.exe'
-const STATE_DIR   = path.join(process.env['LOCALAPPDATA'] ?? 'C:\\Users\\dogis\\AppData\\Local', 'claude-activity-overlay')
-const STATE_FILE  = path.join(STATE_DIR, 'state.json')
+const STATE_DIR   = (process.env['LOCALAPPDATA'] ?? 'C:\\Users\\dogis\\AppData\\Local') + '\\claude-activity-overlay'
+const STATE_FILE  = STATE_DIR + '\\state.json'
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const _fs:    typeof import('fs')             = (() => { try { return require('fs')             } catch { return null } })()
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const _cp:    typeof import('child_process')  = (() => { try { return require('child_process')  } catch { return null } })()
 
 function launchOverlay() {
   try {
-    if (!fs.existsSync(OVERLAY_EXE)) return
-    spawn(OVERLAY_EXE, [], { detached: true, stdio: 'ignore' }).unref()
+    if (!_fs || !_cp) return
+    if (!_fs.existsSync(OVERLAY_EXE)) return
+    _cp.spawn(OVERLAY_EXE, [], { detached: true, stdio: 'ignore' }).unref()
   } catch {}
 }
 
@@ -24,8 +27,9 @@ function writeOverlayState(payload: {
   tokenInput: number; tokenOutput: number; totalDone: number
 }) {
   try {
-    fs.mkdirSync(STATE_DIR, { recursive: true })
-    fs.writeFileSync(STATE_FILE, JSON.stringify(payload))
+    if (!_fs) return
+    _fs.mkdirSync(STATE_DIR, { recursive: true })
+    _fs.writeFileSync(STATE_FILE, JSON.stringify(payload))
   } catch {}
 }
 
@@ -153,7 +157,8 @@ function extractUsage(r: unknown): { input: number; output: number } | null {
   return (i + o) > 0 ? { input: i, output: o } : null
 }
 
-async function onEventDone($: Parameters<Register>[0] extends (ev: string, ...args: infer A) => void ? never : Parameters<Parameters<Register>[0]>[0], id: string, startMs: number, doneMs: number, result: unknown) {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function onEventDone($: any, id: string, startMs: number, doneMs: number, result: unknown) {
   const totalDone = await read($, totalDoneAtom)
   const newTotal  = totalDone + 1
   await update($, events, l => l.map(x => x.id === id ? { ...x, isDone: true, durationMs: doneMs - startMs } : x))
