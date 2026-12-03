@@ -18,6 +18,10 @@ declare module 'claude-code' {
       tokens: { input: number; output: number }
       danceVariant: number
       lastDone: number
+      totalDone: number
+      lastLevelUp: number
+      lastCelebration: number
+      combo: { count: number; lastMs: number }
     }
   }
 }
