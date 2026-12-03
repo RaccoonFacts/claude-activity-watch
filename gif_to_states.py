@@ -79,10 +79,49 @@ def encode_frame(img_rgba, w, h_raster):
     return base64.b64encode(bytes(raw)).decode('ascii')
 
 
+def clear_white(img_rgba: Image.Image, threshold: int = 230) -> Image.Image:
+    """Clear all near-white pixels (exterior + enclosed interior regions).
+    Two-pass: flood-fill from all border pixels, then scan remaining white."""
+    from collections import deque
+    w, h = img_rgba.size
+    px = img_rgba.load()
+    # Pass 1: flood-fill from border
+    visited = [[False] * h for _ in range(w)]
+    queue: deque = deque()
+    for x in range(w):
+        for y in [0, h - 1]:
+            r, g, b, a = px[x, y]
+            if r >= threshold and g >= threshold and b >= threshold:
+                queue.append((x, y))
+    for y in range(h):
+        for x in [0, w - 1]:
+            r, g, b, a = px[x, y]
+            if r >= threshold and g >= threshold and b >= threshold:
+                queue.append((x, y))
+    while queue:
+        x, y = queue.popleft()
+        if x < 0 or x >= w or y < 0 or y >= h or visited[x][y]:
+            continue
+        visited[x][y] = True
+        r, g, b, a = px[x, y]
+        if r >= threshold and g >= threshold and b >= threshold:
+            px[x, y] = (r, g, b, 0)
+            for dx, dy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
+                queue.append((x + dx, y + dy))
+    # Pass 2: clear any remaining interior white (between legs etc.)
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = px[x, y]
+            if a > 0 and r >= threshold and g >= threshold and b >= threshold:
+                px[x, y] = (r, g, b, 0)
+    return img_rgba
+
+
 def process_gif(path: str) -> tuple[list[str], int]:
     frames, delays = extract_frames(path)
     encoded = []
     for i, frame in enumerate(frames):
+        frame = clear_white(frame)
         scaled = frame.resize((TARGET_W, TARGET_H_PX), Image.LANCZOS)
         encoded.append(encode_frame(scaled, TARGET_W, TARGET_H_RASTER))
         print(f"  frame {i:02d}/{len(frames)-1}", file=sys.stderr, end='\r')
@@ -110,9 +149,11 @@ def main():
     ap.add_argument('--dance_a', default=None,   help='GIF for random dance variant A')
     ap.add_argument('--dance_b', default=None,   help='GIF for random dance variant B')
     ap.add_argument('--dance_c', default=None,   help='GIF for random dance variant C')
+    ap.add_argument('--extra',   nargs='*', metavar='NAME=PATH',
+        help='Extra states: sleeping=sleeping.gif waving=waving.gif ...')
     args = ap.parse_args()
 
-    states = {
+    core_states = {
         'idle':    args.idle,
         'tool':    args.tool,
         'agent':   args.agent,
@@ -122,16 +163,29 @@ def main():
         'dance_c': args.dance_c,
     }
 
+    extra_states: dict[str, str] = {}
+    if args.extra:
+        for item in args.extra:
+            name, path = item.split('=', 1)
+            extra_states[name] = path
+
     # Always encode idle first (it's required)
     print(f"Processing idle: {args.idle}", file=sys.stderr)
     idle_frames, idle_tick_div = process_gif(args.idle)
 
-    # Encode the rest
+    # Encode core states
     encoded: dict[str, list[str]] = {'idle': idle_frames}
     tick_divisors: dict[str, int] = {'idle': idle_tick_div}
-    for state, path in states.items():
+    for state, path in core_states.items():
         if state == 'idle' or path is None:
             continue
+        print(f"Processing {state}: {path}", file=sys.stderr)
+        frames, td = process_gif(path)
+        encoded[state] = frames
+        tick_divisors[state] = td
+
+    # Encode extra states
+    for state, path in extra_states.items():
         print(f"Processing {state}: {path}", file=sys.stderr)
         frames, td = process_gif(path)
         encoded[state] = frames
@@ -148,7 +202,7 @@ def main():
         "",
     ]
 
-    # Emit each state's frame array
+    # Emit core state frame arrays
     for state in ['idle', 'tool', 'agent', 'done', 'dance_a', 'dance_b', 'dance_c']:
         var = f"FRAMES_{state.upper()}"
         if state in encoded:
@@ -157,9 +211,17 @@ def main():
             lines += [f"const {var} = FRAMES_IDLE  // placeholder — generate this GIF next"]
         lines.append("")
 
+    # Emit extra state frame arrays
+    for state in extra_states:
+        var = f"FRAMES_{state.upper()}"
+        if state in encoded:
+            lines += frames_to_ts(var, encoded[state])
+        else:
+            lines += [f"const {var} = FRAMES_IDLE  // placeholder — generate this GIF next"]
+        lines.append("")
+
     # ANIMATIONS map
-    lines += [
-        "export const ANIMATIONS = {",
+    anim_entries = [
         "  idle:    FRAMES_IDLE,",
         "  tool:    FRAMES_TOOL,",
         "  agent:   FRAMES_AGENT,",
@@ -167,6 +229,14 @@ def main():
         "  dance_a: FRAMES_DANCE_A,",
         "  dance_b: FRAMES_DANCE_B,",
         "  dance_c: FRAMES_DANCE_C,",
+    ]
+    for state in extra_states:
+        var = f"FRAMES_{state.upper()}"
+        anim_entries.append(f"  {state}:{' ' * max(1, 8 - len(state))}{var},")
+
+    lines += [
+        "export const ANIMATIONS = {",
+        *anim_entries,
         "} as const",
         "",
         "export type AnimState = keyof typeof ANIMATIONS",

@@ -1,0 +1,4 @@
+gen_output/
+wan22_i2v.json
+__pycache__/
+*.pyc

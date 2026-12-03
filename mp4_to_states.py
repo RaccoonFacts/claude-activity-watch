@@ -24,12 +24,19 @@ D = 0x01000000  # transparent sentinel
 
 
 def remove_white_bg(img_rgba, threshold=245):
-    """Flood-fill from corners to remove exterior white background."""
+    """Flood-fill from all border pixels to remove exterior white background."""
     w, h = img_rgba.size
     px = img_rgba.load()
     visited = [[False] * h for _ in range(w)]
     queue = deque()
-    for x, y in [(0, 0), (w-1, 0), (0, h-1), (w-1, h-1)]:
+    # Seed from all border pixels, not just corners
+    border = (
+        [(x, 0) for x in range(w)] +
+        [(x, h-1) for x in range(w)] +
+        [(0, y) for y in range(h)] +
+        [(w-1, y) for y in range(h)]
+    )
+    for x, y in border:
         r, g, b, a = px[x, y]
         if r >= threshold and g >= threshold and b >= threshold:
             queue.append((x, y))
@@ -43,6 +50,19 @@ def remove_white_bg(img_rgba, threshold=245):
             px[x, y] = (255, 255, 255, 0)
             for dx, dy in [(-1,0),(1,0),(0,-1),(0,1)]:
                 queue.append((x+dx, y+dy))
+    return img_rgba
+
+
+def clear_interior_white(img_rgba, threshold=230):
+    """Clear any remaining white/near-white pixels (enclosed regions missed by flood-fill).
+    Anime/chibi sprites have solid white backgrounds — interior white is always background."""
+    px = img_rgba.load()
+    w, h = img_rgba.size
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = px[x, y]
+            if a > 0 and r >= threshold and g >= threshold and b >= threshold:
+                px[x, y] = (r, g, b, 0)
     return img_rgba
 
 
@@ -110,6 +130,7 @@ def process_mp4(path):
         w, h = img.size
         img = img.crop((0, 0, w, int(h * 0.55)))
         img = remove_white_bg(img)
+        img = clear_interior_white(img)
         # two-stage resize for crispness
         mid_w, mid_h = TARGET_W * 4, TARGET_H_PX * 4
         img = img.resize((mid_w, mid_h), Image.LANCZOS)
@@ -142,9 +163,11 @@ def main():
     ap.add_argument('--dance_a', default=None)
     ap.add_argument('--dance_b', default=None)
     ap.add_argument('--dance_c', default=None)
+    ap.add_argument('--extra',   nargs='*', metavar='NAME=PATH',
+        help='Extra states: sleeping=sleeping.mp4 waving=waving.mp4 ...')
     args = ap.parse_args()
 
-    states = {
+    core_states = {
         'idle':    args.idle,
         'tool':    args.tool,
         'agent':   args.agent,
@@ -154,9 +177,15 @@ def main():
         'dance_c': args.dance_c,
     }
 
-    encoded = {}
+    extra_states: dict[str, str] = {}
+    if args.extra:
+        for item in args.extra:
+            name, path = item.split('=', 1)
+            extra_states[name] = path
+
+    encoded: dict[str, list[str]] = {}
     tick_div = 1
-    for state, path in states.items():
+    for state, path in core_states.items():
         if path is None:
             continue
         print(f"Processing {state}: {path}", file=sys.stderr)
@@ -164,6 +193,11 @@ def main():
         encoded[state] = frames
         if state == 'idle':
             tick_div = td
+
+    for state, path in extra_states.items():
+        print(f"Processing {state}: {path}", file=sys.stderr)
+        frames, td = process_mp4(path)
+        encoded[state] = frames
 
     idle_frames = encoded['idle']
 
@@ -177,7 +211,7 @@ def main():
         f"export const TICK_DIVISOR = {tick_div}",
         "",
     ]
-    for state in ['idle','tool','agent','done','dance_a','dance_b','dance_c']:
+    for state in ['idle', 'tool', 'agent', 'done', 'dance_a', 'dance_b', 'dance_c']:
         var = f"FRAMES_{state.upper()}"
         if state in encoded:
             lines += frames_to_ts(var, encoded[state])
@@ -185,8 +219,15 @@ def main():
             lines += [f"const {var} = FRAMES_IDLE  // placeholder"]
         lines.append("")
 
-    lines += [
-        "export const ANIMATIONS = {",
+    for state in extra_states:
+        var = f"FRAMES_{state.upper()}"
+        if state in encoded:
+            lines += frames_to_ts(var, encoded[state])
+        else:
+            lines += [f"const {var} = FRAMES_IDLE  // placeholder"]
+        lines.append("")
+
+    anim_entries = [
         "  idle:    FRAMES_IDLE,",
         "  tool:    FRAMES_TOOL,",
         "  agent:   FRAMES_AGENT,",
@@ -194,6 +235,14 @@ def main():
         "  dance_a: FRAMES_DANCE_A,",
         "  dance_b: FRAMES_DANCE_B,",
         "  dance_c: FRAMES_DANCE_C,",
+    ]
+    for state in extra_states:
+        var = f"FRAMES_{state.upper()}"
+        anim_entries.append(f"  {state}:{' ' * max(1, 8 - len(state))}{var},")
+
+    lines += [
+        "export const ANIMATIONS = {",
+        *anim_entries,
         "} as const",
         "",
         "export type AnimState = keyof typeof ANIMATIONS",

@@ -1,9 +1,10 @@
 {
   "name": "activity-watch-marketplace",
   "owner": { "name": "RaccoonFacts" },
-  "mods": [
+  "plugins": [
     {
-      "mod": "activity-watch",
+      "name": "activity-watch",
+      "description": "Live pane showing tool calls and agent spawns with status line",
       "source": "."
     }
   ]
