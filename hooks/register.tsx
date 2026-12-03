@@ -1,78 +1,60 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 import type { ActivityEvent } from '../types'
-import { ANIMATIONS, GIRL_W, GIRL_H, TICK_DIVISOR } from './girl_states'
-import type { AnimState } from './girl_states'
+import { spawn }   from 'child_process'
+import fs          from 'fs'
+import path        from 'path'
+
+// ── Overlay paths ─────────────────────────────────────────────────────────────
+
+const OVERLAY_EXE = 'C:\\Users\\dogis\\ai-workspace\\claude-activity-overlay\\bin\\Release\\net8.0-windows\\claude-activity-overlay.exe'
+const STATE_DIR   = path.join(process.env['LOCALAPPDATA'] ?? 'C:\\Users\\dogis\\AppData\\Local', 'claude-activity-overlay')
+const STATE_FILE  = path.join(STATE_DIR, 'state.json')
+
+function launchOverlay() {
+  try {
+    if (!fs.existsSync(OVERLAY_EXE)) return
+    spawn(OVERLAY_EXE, [], { detached: true, stdio: 'ignore' }).unref()
+  } catch {}
+}
+
+function writeOverlayState(payload: {
+  state: string; activeTool: string; thinking: string
+  toolCount: number; agentCount: number
+  tokenInput: number; tokenOutput: number; totalDone: number
+}) {
+  try {
+    fs.mkdirSync(STATE_DIR, { recursive: true })
+    fs.writeFileSync(STATE_FILE, JSON.stringify(payload))
+  } catch {}
+}
+
+// ── Atoms ─────────────────────────────────────────────────────────────────────
 
 const PANE   = 'activity-watch'
 const ORANGE = '#D97757'
-const PINK   = '#FF6B9D'
-const TEAL   = '#00CED1'
-const MINT   = '#98FF98'
 
 const XP_PER_LEVEL = 10
-
-// ── Atoms ───────────────────────────────────────────────────────────────────
 
 const events = atom(
   { plugin: 'activity-watch', key: 'events' } as const,
   [] as ActivityEvent[],
   { shape: 'events-1' },
 )
-
-const scrollAtom = atom(
-  { plugin: 'activity-watch', key: 'scroll' } as const,
-  0,
-)
-
-const tick = atom(
-  { plugin: 'activity-watch', key: 'tick' } as const,
-  0,
-)
-
-const tokensAtom = atom(
-  { plugin: 'activity-watch', key: 'tokens' } as const,
-  { input: 0, output: 0 },
-)
-
-const thinkingAtom = atom(
-  { plugin: 'activity-watch', key: 'thinking' } as const,
-  '',
-)
-
-const danceVariantAtom = atom(
-  { plugin: 'activity-watch', key: 'danceVariant' } as const,
-  0,
-)
-
-const lastDoneAtom = atom(
-  { plugin: 'activity-watch', key: 'lastDone' } as const,
-  0,
-)
-
-const totalDoneAtom = atom(
-  { plugin: 'activity-watch', key: 'totalDone' } as const,
-  0,
-)
-
-const lastLevelUpAtom = atom(
-  { plugin: 'activity-watch', key: 'lastLevelUp' } as const,
-  0,
-)
-
-const lastCelebrationAtom = atom(
-  { plugin: 'activity-watch', key: 'lastCelebration' } as const,
-  0,
-)
-
-const comboAtom = atom(
-  { plugin: 'activity-watch', key: 'combo' } as const,
-  { count: 0, lastMs: 0 },
-)
+const scrollAtom          = atom({ plugin: 'activity-watch', key: 'scroll'          } as const, 0)
+const tick                = atom({ plugin: 'activity-watch', key: 'tick'            } as const, 0)
+const tokensAtom          = atom({ plugin: 'activity-watch', key: 'tokens'          } as const, { input: 0, output: 0 })
+const thinkingAtom        = atom({ plugin: 'activity-watch', key: 'thinking'        } as const, '')
+const danceVariantAtom    = atom({ plugin: 'activity-watch', key: 'danceVariant'    } as const, 0)
+const lastDoneAtom        = atom({ plugin: 'activity-watch', key: 'lastDone'        } as const, 0)
+const totalDoneAtom       = atom({ plugin: 'activity-watch', key: 'totalDone'       } as const, 0)
+const lastLevelUpAtom     = atom({ plugin: 'activity-watch', key: 'lastLevelUp'     } as const, 0)
+const lastCelebrationAtom = atom({ plugin: 'activity-watch', key: 'lastCelebration' } as const, 0)
+const comboAtom           = atom({ plugin: 'activity-watch', key: 'combo'           } as const, { count: 0, lastMs: 0 })
 
 let seq = 0
 
-// ── Mood state machine ───────────────────────────────────────────────────────
+// ── Mood ──────────────────────────────────────────────────────────────────────
 
 type MoodState =
   | 'idle_fresh' | 'idle_bored' | 'idle_sleepy' | 'idle_zoned'
@@ -82,52 +64,27 @@ type MoodState =
   | 'waving' | 'eating' | 'meditation' | 'sleeping'
   | 'typing_fast' | 'angry' | 'shocked' | 'laughing' | 'celebrating' | 'crying'
 
-function moodToAnim(mood: MoodState): AnimState {
+function moodToOverlayState(mood: MoodState): string {
   switch (mood) {
-    case 'idle_fresh':
-    case 'idle_bored':
-    case 'idle_sleepy':
-    case 'idle_zoned':       return 'idle'
-    case 'working_light':    return 'tool'
-    case 'working_hard':     return 'tool'
-    case 'working_stressed': return 'tool'
-    case 'agent_hype':       return 'agent'
-    case 'done_quick':       return 'done'
-    case 'done_normal':      return 'done'
-    case 'done_relieved':    return 'done'
-    case 'leveling_up':      return 'dance_a'
-    case 'combo_hype':       return 'dance_c'
-    case 'dance_a':          return 'dance_a'
-    case 'dance_b':          return 'dance_b'
-    case 'dance_c':          return 'dance_c'
-    case 'waving':           return 'waving'
-    case 'eating':           return 'eating'
-    case 'meditation':       return 'meditation'
-    case 'sleeping':         return 'sleeping'
-    case 'typing_fast':      return 'typing_fast'
-    case 'angry':            return 'angry'
-    case 'shocked':          return 'shocked'
-    case 'laughing':         return 'laughing'
-    case 'celebrating':      return 'celebrating'
-    case 'crying':           return 'crying'
+    case 'idle_fresh': case 'idle_bored': case 'idle_sleepy': case 'idle_zoned': return 'idle'
+    case 'working_light': case 'working_hard': case 'working_stressed': return 'tool'
+    case 'agent_hype':    return 'agent'
+    case 'done_quick': case 'done_normal': case 'done_relieved': return 'done'
+    case 'leveling_up':   return 'dance_a'
+    case 'combo_hype':    return 'dance_c'
+    default:              return mood  // dance_a/b/c, waving, eating, etc. match directly
   }
 }
 
 function computeMood(
-  list: ActivityEvent[],
-  now: number,
-  lastDone: number,
-  danceVariant: number,
-  combo: { count: number; lastMs: number },
-  lastLevelUp: number,
-  lastCelebration: number,
-  tickVal: number,
+  list: ActivityEvent[], now: number, lastDone: number, danceVariant: number,
+  combo: { count: number; lastMs: number }, lastLevelUp: number, lastCelebration: number,
 ): MoodState {
   const active      = list.filter(e => !e.isDone)
   const agentActive = active.filter(e => e.kind === 'agent')
   const toolActive  = active.filter(e => e.kind === 'tool')
   const since       = now - lastDone
-  const isListEmpty = list.length === 0
+  const empty       = list.length === 0
 
   if (now - lastLevelUp    < 3000)                   return 'leveling_up'
   if (now - lastCelebration < 5000)                  return 'celebrating'
@@ -140,40 +97,35 @@ function computeMood(
   if (active.length >= 4)                            return 'working_stressed'
   if (active.length >= 2)                            return 'working_hard'
   if (active.length === 1) {
-    const single = active[0]!
-    if ((now - single.startMs) > 60_000)             return 'crying'
+    if ((now - active[0]!.startMs) > 60_000)         return 'crying'
     return 'working_light'
   }
-  if (!isListEmpty && since < 800)                   return 'done_quick'
-  if (!isListEmpty && since < 2500)                  return 'done_normal'
-  if (!isListEmpty && since < 4500)                  return 'done_relieved'
-  if (!isListEmpty && since < 9000)
+  if (!empty && since < 800)                         return 'done_quick'
+  if (!empty && since < 2500)                        return 'done_normal'
+  if (!empty && since < 4500)                        return 'done_relieved'
+  if (!empty && since < 9000)
     return (['dance_a', 'dance_b', 'dance_c'] as MoodState[])[danceVariant % 3]!
-  if (isListEmpty && tickVal < 90)                   return 'waving'
-  if (since < 15_000 || isListEmpty)                 return 'idle_fresh'
-  if (since < 45_000)                                return 'idle_bored'
-  if (since < 90_000)                                return 'idle_sleepy'
-  if (since < 180_000)                               return 'eating'
-  if (since < 300_000)                               return 'idle_zoned'
-  if (since < 600_000)                               return 'meditation'
+  if (empty  && since < 8000)                        return 'waving'
+  if (since  < 15_000  || empty)                     return 'idle_fresh'
+  if (since  < 45_000)                               return 'idle_bored'
+  if (since  < 90_000)                               return 'idle_sleepy'
+  if (since  < 180_000)                              return 'eating'
+  if (since  < 300_000)                              return 'idle_zoned'
+  if (since  < 600_000)                              return 'meditation'
   return 'sleeping'
 }
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
+// ── Helpers ───────────────────────────────────────────────────────────────────
 
 function shortName(tool: string): string {
-  if (tool.startsWith('mcp__')) {
-    const p = tool.split('__')
-    return p.slice(2).join('__') || tool
-  }
+  if (tool.startsWith('mcp__')) return tool.split('__').slice(2).join('__') || tool
   return tool
 }
 
 function labelFor(e: Record<string, unknown>): string {
   for (const k of ['command', 'file_path', 'pattern', 'path', 'prompt', 'query']) {
     const v = e[k]
-    if (typeof v === 'string' && v.length > 0)
-      return v.replace(/\n/g, ' ').slice(0, 60)
+    if (typeof v === 'string' && v.length > 0) return v.replace(/\n/g, ' ').slice(0, 60)
   }
   return ''
 }
@@ -186,121 +138,95 @@ function elapsed(ms: number): string {
 
 function durColor(ms?: number): string | undefined {
   if (ms === undefined) return undefined
-  if (ms > 30000)       return 'magenta'
-  if (ms > 5000)        return 'yellow'
+  if (ms > 30000) return 'magenta'
+  if (ms > 5000)  return 'yellow'
   return undefined
-}
-
-function heartBar(tickN: number, width: number): string {
-  const blockW = Math.max(3, Math.floor(width * 0.28))
-  const travel = Math.max(1, width - blockW)
-  const raw    = (tickN * 2) % (travel * 2)
-  const pos    = raw < travel ? raw : travel * 2 - raw
-  return Array.from({ length: width }, (_, i) =>
-    i >= pos && i < pos + blockW ? '♥' : '♡',
-  ).join('')
-}
-
-function calcETA(list: ActivityEvent[], now: number): string | null {
-  const done   = list.filter(e => e.isDone && e.durationMs !== undefined)
-  const active = list.filter(e => !e.isDone)
-  if (active.length === 0 || done.length < 2) return null
-  const avgMs = done.reduce((s, e) => s + (e.durationMs ?? 0), 0) / done.length
-  const earliestStart = Math.min(...active.map(e => e.startMs))
-  const remaining     = Math.max(0, active.length * avgMs - (now - earliestStart))
-  return remaining < 500 ? null : elapsed(remaining)
 }
 
 function extractUsage(r: unknown): { input: number; output: number } | null {
   if (!r || typeof r !== 'object') return null
-  const rr = r as Record<string, unknown>
-  const u  = rr['usage'] ?? rr['token_usage'] ?? rr['tokens']
+  const u = (r as Record<string, unknown>)['usage'] ?? (r as Record<string, unknown>)['token_usage']
   if (!u || typeof u !== 'object') return null
-  const uu     = u as Record<string, unknown>
-  const input  = Number(uu['input_tokens']  ?? uu['input']  ?? 0)
-  const output = Number(uu['output_tokens'] ?? uu['output'] ?? 0)
-  return (input + output) > 0 ? { input, output } : null
+  const uu = u as Record<string, unknown>
+  const i  = Number(uu['input_tokens']  ?? uu['input']  ?? 0)
+  const o  = Number(uu['output_tokens'] ?? uu['output'] ?? 0)
+  return (i + o) > 0 ? { input: i, output: o } : null
 }
 
-// ── Labels & Colors ───────────────────────────────────────────────────────────
-
-const MOOD_LABEL: Record<MoodState, string> = {
-  idle_fresh:       'idle~ (ᵕ—ᴗ—)',
-  idle_bored:       '(¬_¬)  bored...',
-  idle_sleepy:      '(˘ω˘)  sleepy...',
-  idle_zoned:       '(°.°)  zoning out',
-  working_light:    '(•ᴗ•)  on it!',
-  working_hard:     '(oᴗo)  busy!',
-  working_stressed: '(o_O)  a lot!',
-  agent_hype:       '✦ (ゝ∀・)  agent!!',
-  done_quick:       '✓ (^ᴗ^)  done~',
-  done_normal:      '✓ (˶ᵔ ᵕ ᵔ˶)  done!',
-  done_relieved:    '✓ (´▽`)  phew~',
-  leveling_up:      '★ LEVEL UP! ★',
-  combo_hype:       '(ﾉ◕)ﾉ  combo!!',
-  dance_a:          '♪ (ノ^ヮ^)ノ',
-  dance_b:          '♫ (ﾉ◕ヮ◕)ﾉ',
-  dance_c:          '♬ (灬°ω°灬)',
-  waving:           '(•ᴗ•)ﾉ  hello~!',
-  eating:           '( ˘ω˘ )  nom nom...',
-  meditation:       '(ˉ ˉ∗)  zenning...',
-  sleeping:         '(≧∇≦)ﾉ  zZZZZ',
-  typing_fast:      '(oﾛo)  going brrr!!',
-  angry:            '( ゜Д゜)  OVERLOADED!',
-  shocked:          '(°O°)!!  agents!!',
-  laughing:         '(≧▽≦)  hahaha!!',
-  celebrating:      '(ﾉ◕ヮ◕)ﾉ★  MILESTONE!!',
-  crying:           '(╥﹏╥)  when does it end...',
+async function onEventDone($: Parameters<Register>[0] extends (ev: string, ...args: infer A) => void ? never : Parameters<Parameters<Register>[0]>[0], id: string, startMs: number, doneMs: number, result: unknown) {
+  const totalDone = await read($, totalDoneAtom)
+  const newTotal  = totalDone + 1
+  await update($, events, l => l.map(x => x.id === id ? { ...x, isDone: true, durationMs: doneMs - startMs } : x))
+  await update($, thinkingAtom, () => '')
+  $.ui.status(undefined)
+  await update($, totalDoneAtom, () => newTotal)
+  const combo = await read($, comboAtom)
+  await update($, comboAtom, () =>
+    doneMs - combo.lastMs < 3000 ? { count: combo.count + 1, lastMs: doneMs } : { count: 1, lastMs: doneMs })
+  const newLevel = Math.floor(newTotal / XP_PER_LEVEL)
+  if (newLevel > Math.floor(totalDone / XP_PER_LEVEL)) {
+    await update($, lastLevelUpAtom, () => doneMs)
+    if (newLevel % 5 === 0) await update($, lastCelebrationAtom, () => doneMs)
+  }
+  const list = await read($, events)
+  if (list.every(x => x.isDone)) {
+    await update($, danceVariantAtom, () => Math.floor(Math.random() * 3))
+    await update($, lastDoneAtom, () => doneMs)
+  }
+  const usage = extractUsage(result)
+  if (usage) await update($, tokensAtom, t => ({ input: t.input + usage.input, output: t.output + usage.output }))
 }
 
-const MOOD_COLOR: Record<MoodState, string> = {
-  idle_fresh:       ORANGE,
-  idle_bored:       '#888',
-  idle_sleepy:      '#666',
-  idle_zoned:       '#555',
-  working_light:    'yellow',
-  working_hard:     'yellow',
-  working_stressed: 'red',
-  agent_hype:       'cyan',
-  done_quick:       'green',
-  done_normal:      'green',
-  done_relieved:    'green',
-  leveling_up:      'yellow',
-  combo_hype:       PINK,
-  dance_a:          PINK,
-  dance_b:          'magenta',
-  dance_c:          PINK,
-  waving:           MINT,
-  eating:           '#FFD700',
-  meditation:       TEAL,
-  sleeping:         '#888',
-  typing_fast:      'yellow',
-  angry:            'red',
-  shocked:          'cyan',
-  laughing:         PINK,
-  celebrating:      'yellow',
-  crying:           '#5588FF',
-}
-
-// ── Register ─────────────────────────────────────────────────────────────────
+// ── Register ──────────────────────────────────────────────────────────────────
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'activity',       description: 'Open activity watch pane' })
-    await $.command.register({ name: 'activity-up',    description: 'Scroll up (older events)' })
-    await $.command.register({ name: 'activity-down',  description: 'Scroll down (newer events)' })
+    await $.command.register({ name: 'activity',       description: 'Launch overlay / open activity feed' })
+    await $.command.register({ name: 'activity-up',    description: 'Scroll feed up' })
+    await $.command.register({ name: 'activity-down',  description: 'Scroll feed down' })
     await $.command.register({ name: 'activity-clear', description: 'Clear activity history' })
-    void $.ui.open({ id: PANE, title: '♥ activity', position: 'top' })
+
+    launchOverlay()
+    void $.ui.open({ id: PANE, title: '♥ activity', position: 'bottom' })
 
     $.clock.every(220, async () => {
       await update($, tick, n => (n + 1) % 999999)
+
+      const list         = await read($, events)
+      const now          = Date.now()
+      const lastDone     = await read($, lastDoneAtom)
+      const danceVar     = await read($, danceVariantAtom)
+      const combo        = await read($, comboAtom)
+      const lastLevelUp  = await read($, lastLevelUpAtom)
+      const lastCelebrat = await read($, lastCelebrationAtom)
+      const tok          = await read($, tokensAtom)
+      const thinking     = await read($, thinkingAtom)
+      const totalDone    = await read($, totalDoneAtom)
+      const active       = list.filter(ev => !ev.isDone)
+
+      const mood       = computeMood(list, now, lastDone, danceVar, combo, lastLevelUp, lastCelebrat)
+      const activeTool = active.find(ev => ev.kind === 'agent')?.name
+                      ?? active.find(ev => ev.kind === 'tool')?.name
+                      ?? ''
+
+      writeOverlayState({
+        state:       moodToOverlayState(mood),
+        activeTool,
+        thinking,
+        toolCount:   list.filter(ev => ev.kind === 'tool').length,
+        agentCount:  list.filter(ev => ev.kind === 'agent').length,
+        tokenInput:  tok.input,
+        tokenOutput: tok.output,
+        totalDone,
+      })
     })
 
     return next(e)
   })
 
   on('command.run', { command: 'activity' }, async $ => {
-    void $.ui.open({ id: PANE, title: '♥ activity', position: 'top' })
+    launchOverlay()
+    void $.ui.open({ id: PANE, title: '♥ activity', position: 'bottom' })
     return { text: '' }
   })
 
@@ -324,241 +250,88 @@ export const register: Register = on => {
   })
 
   on('agent.spawn', async ($, e, next) => {
-    const id      = `a${seq++}`
-    const startMs = Date.now()
-    const name    = e.subagentType ?? 'agent'
-    const label   = e.description ?? e.prompt.replace(/\n/g, ' ').slice(0, 60)
+    const id = `a${seq++}`, startMs = Date.now()
+    const name  = e.subagentType ?? 'agent'
+    const label = e.description ?? e.prompt.replace(/\n/g, ' ').slice(0, 60)
     await update($, events, l => [...l, { id, kind: 'agent', name, label, isDone: false, startMs }].slice(-200))
     await update($, scrollAtom, () => 0)
     await update($, thinkingAtom, () => `${name}: ${label}`)
     $.ui.status(`✦ ${name}`)
-
     const result = await next(e)
-
-    const doneMs    = Date.now()
-    const totalDone = await read($, totalDoneAtom)
-    const newTotal  = totalDone + 1
-    await update($, events, l =>
-      l.map(x => x.id === id ? { ...x, isDone: true, durationMs: doneMs - startMs } : x),
-    )
-    await update($, thinkingAtom, () => '')
-    $.ui.status(undefined)
-    await update($, totalDoneAtom, () => newTotal)
-    const combo = await read($, comboAtom)
-    await update($, comboAtom, () =>
-      doneMs - combo.lastMs < 3000
-        ? { count: combo.count + 1, lastMs: doneMs }
-        : { count: 1, lastMs: doneMs },
-    )
-    const newLevel = Math.floor(newTotal / XP_PER_LEVEL)
-    if (newLevel > Math.floor(totalDone / XP_PER_LEVEL)) {
-      await update($, lastLevelUpAtom, () => doneMs)
-      if (newLevel % 5 === 0) {
-        await update($, lastCelebrationAtom, () => doneMs)
-      }
-    }
-    const list = await read($, events)
-    if (list.every(x => x.isDone)) {
-      await update($, danceVariantAtom, () => Math.floor(Math.random() * 3))
-      await update($, lastDoneAtom, () => doneMs)
-    }
-    const usage = extractUsage(result)
-    if (usage) {
-      await update($, tokensAtom, t => ({ input: t.input + usage.input, output: t.output + usage.output }))
-    }
+    await onEventDone($, id, startMs, Date.now(), result)
     return result
   })
 
   on('tool.call', async ($, e, next) => {
     if (e.tool === 'Agent') return next(e)
-    const id      = `t${seq++}`
-    const startMs = Date.now()
-    const name    = shortName(e.tool)
-    const label   = labelFor(e as unknown as Record<string, unknown>)
+    const id = `t${seq++}`, startMs = Date.now()
+    const name  = shortName(e.tool)
+    const label = labelFor(e as unknown as Record<string, unknown>)
     await update($, events, l => [...l, { id, kind: 'tool', name, label, isDone: false, startMs }].slice(-200))
     await update($, scrollAtom, () => 0)
     await update($, thinkingAtom, () => label ? `${name} · ${label}` : name)
     $.ui.status(name)
-
     const result = await next(e)
-
-    const doneMs    = Date.now()
-    const totalDone = await read($, totalDoneAtom)
-    const newTotal  = totalDone + 1
-    await update($, events, l =>
-      l.map(x => x.id === id ? { ...x, isDone: true, durationMs: doneMs - startMs } : x),
-    )
-    await update($, thinkingAtom, () => '')
-    $.ui.status(undefined)
-    await update($, totalDoneAtom, () => newTotal)
-    const combo = await read($, comboAtom)
-    await update($, comboAtom, () =>
-      doneMs - combo.lastMs < 3000
-        ? { count: combo.count + 1, lastMs: doneMs }
-        : { count: 1, lastMs: doneMs },
-    )
-    const newLevel = Math.floor(newTotal / XP_PER_LEVEL)
-    if (newLevel > Math.floor(totalDone / XP_PER_LEVEL)) {
-      await update($, lastLevelUpAtom, () => doneMs)
-      if (newLevel % 5 === 0) {
-        await update($, lastCelebrationAtom, () => doneMs)
-      }
-    }
-    const list = await read($, events)
-    if (list.every(x => x.isDone)) {
-      await update($, danceVariantAtom, () => Math.floor(Math.random() * 3))
-      await update($, lastDoneAtom, () => doneMs)
-    }
-    const usage = extractUsage(result)
-    if (usage) {
-      await update($, tokensAtom, t => ({ input: t.input + usage.input, output: t.output + usage.output }))
-    }
+    await onEventDone($, id, startMs, Date.now(), result)
     return result
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Raster } = $.ui.resolve(e)
+    const { Box, Text } = $.ui.resolve(e)
 
-    const tickVal      = await read($, tick)
-    const list         = await read($, events)
-    const scrollOff    = await read($, scrollAtom)
-    const tok          = await read($, tokensAtom)
-    const thinking     = await read($, thinkingAtom)
-    const lastDone     = await read($, lastDoneAtom)
-    const danceVar     = await read($, danceVariantAtom)
-    const totalDone    = await read($, totalDoneAtom)
-    const lastLevelUp  = await read($, lastLevelUpAtom)
-    const lastCelebrat = await read($, lastCelebrationAtom)
-    const combo        = await read($, comboAtom)
-
+    const list      = await read($, events)
+    const scrollOff = await read($, scrollAtom)
+    const tok       = await read($, tokensAtom)
+    const thinking  = await read($, thinkingAtom)
+    const totalDone = await read($, totalDoneAtom)
     const now       = Date.now()
-    const mood      = computeMood(list, now, lastDone, danceVar, combo, lastLevelUp, lastCelebrat, tickVal)
-    const animState = moodToAnim(mood)
-    const frames    = ANIMATIONS[animState]
-    const cells     = frames[Math.floor(tickVal / TICK_DIVISOR) % frames.length]!
 
-    const viewRows  = e.viewport?.rows ?? 24
-    const viewCols  = e.viewport?.columns ?? 80
-    const barW      = Math.max(12, Math.min(viewCols - 22, 28))
-    const feedRows  = Math.max(2, viewRows - GIRL_H - 11)
+    const viewRows = e.viewport?.rows    ?? 12
+    const viewCols = e.viewport?.columns ?? 80
+    const feedRows = Math.max(2, viewRows - 3)
 
-    const endIdx    = Math.max(feedRows, list.length - scrollOff)
-    const startIdx  = Math.max(0, endIdx - feedRows)
-    const visible   = list.slice(startIdx, endIdx).reverse()
-    const olderCnt  = startIdx
-    const newerCnt  = list.length - endIdx
+    const endIdx   = Math.max(feedRows, list.length - scrollOff)
+    const startIdx = Math.max(0, endIdx - feedRows)
+    const visible  = list.slice(startIdx, endIdx).reverse()
+    const olderCnt = startIdx
+    const newerCnt = list.length - endIdx
 
-    const active      = list.filter(ev => !ev.isDone)
-    const toolsTotal  = list.filter(ev => ev.kind === 'tool').length
-    const agentsTotal = list.filter(ev => ev.kind === 'agent').length
-    const tokTotal    = tok.input + tok.output
-    const level       = Math.floor(totalDone / XP_PER_LEVEL)
-
-    const activeAgent = active.find(ev => ev.kind === 'agent')
-    const activeTool  = active.find(ev => ev.kind === 'tool')
-    const statusSub   = activeAgent?.name ?? activeTool?.name ?? ''
-    const liveMs      = active.length > 0
-      ? now - (active[active.length - 1]?.startMs ?? now)
-      : 0
-
-    const sc  = MOOD_COLOR[mood]
-    const eta = calcETA(list, now)
-
-    const dotSep = '·˙·'.repeat(Math.floor(Math.min(viewCols - 2, 44) / 3)).slice(0, Math.min(viewCols - 2, 44))
+    const level    = Math.floor(totalDone / XP_PER_LEVEL)
+    const tokTotal = tok.input + tok.output
 
     return (
       <Box flexDirection="column" paddingX={1}>
 
-        {/* ── Chibi + live stats panel ── */}
-        <Box flexDirection="row" alignItems="flex-start">
-          <Raster key="girl" columns={GIRL_W} rows={GIRL_H} cells={cells} />
-          <Box flexDirection="column" paddingLeft={2} paddingTop={1}>
-
-            {/* Mood */}
-            <Text color={sc} bold>{MOOD_LABEL[mood]}</Text>
-            {statusSub !== '' && <Text color={sc} dimColor>{statusSub}</Text>}
-            <Text> </Text>
-
-            {/* Level + counts */}
-            <Box flexDirection="row">
-              <Text color={ORANGE}>Lv{level} </Text>
-              <Text color="yellow">🔧 {String(toolsTotal).padEnd(4)}</Text>
-              <Text color="cyan">✦ {agentsTotal}</Text>
-            </Box>
-
-            {/* Tokens */}
-            {tokTotal > 0 && (
-              <Text dimColor>⬡ {tokTotal.toLocaleString()} tok</Text>
-            )}
-
-            {/* Elapsed / ETA */}
-            {active.length > 0 && (
-              <Text color="yellow">⏱ {elapsed(liveMs)}</Text>
-            )}
-            {eta !== null && (
-              <Text color={ORANGE}>≈ {eta} left</Text>
-            )}
-
-          </Box>
+        <Box flexDirection="row">
+          <Text color={ORANGE} bold>Lv{level} </Text>
+          <Text color="yellow">🔧 {list.filter(ev => ev.kind === 'tool').length}  </Text>
+          <Text color="cyan">✦ {list.filter(ev => ev.kind === 'agent').length}  </Text>
+          {tokTotal > 0 && <Text dimColor>⬡ {tokTotal.toLocaleString()}</Text>}
         </Box>
 
-        {/* ── Thinking indicator ── */}
         {thinking !== '' && (
-          <Box flexDirection="row">
-            <Text color={ORANGE}>💭 </Text>
-            <Text color={ORANGE} dimColor>{thinking.slice(0, viewCols - 5)}</Text>
-          </Box>
+          <Text color={ORANGE} dimColor>💭 {thinking.slice(0, viewCols - 5)}</Text>
         )}
 
-        <Text dimColor>{dotSep}</Text>
-
-        {newerCnt > 0 && (
-          <Text color={ORANGE} dimColor>{`  ↑ ${newerCnt} newer  (/activity-down)`}</Text>
-        )}
-
-        {visible.length === 0 && (
-          <Text dimColor>  no activity yet~</Text>
-        )}
+        {newerCnt > 0 && <Text color={ORANGE} dimColor>  ↑ {newerCnt} newer</Text>}
+        {visible.length === 0 && <Text dimColor>  no activity yet~</Text>}
 
         {visible.map(ev => {
           const isAgent  = ev.kind === 'agent'
-          const activeEv = !ev.isDone
-          const liveEvMs = activeEv ? now - ev.startMs : (ev.durationMs ?? 0)
-          const arrow    = activeEv
-            ? (isAgent ? '⬇ ' : '↓ ')
-            : (isAgent ? '⬆ ' : '↑ ')
-          const durStr   = activeEv
-            ? `  ${elapsed(liveEvMs)}`
-            : ev.durationMs !== undefined ? `  ${elapsed(ev.durationMs)}` : ''
-          const lbl      = ev.label
-            ? `  ${ev.label.slice(0, viewCols - 22)}`
-            : ''
-          const color    = activeEv
-            ? (isAgent ? 'cyan' : 'yellow')
-            : durColor(ev.durationMs)
-          const lineBar  = activeEv ? heartBar(tickVal, barW) : null
-
+          const isActive = !ev.isDone
+          const liveMs   = isActive ? now - ev.startMs : (ev.durationMs ?? 0)
+          const arrow    = isActive ? (isAgent ? '⬇ ' : '↓ ') : (isAgent ? '⬆ ' : '↑ ')
+          const dur      = isActive ? `  ${elapsed(liveMs)}` : ev.durationMs != null ? `  ${elapsed(ev.durationMs)}` : ''
+          const lbl      = ev.label ? `  ${ev.label.slice(0, viewCols - 22)}` : ''
+          const color    = isActive ? (isAgent ? 'cyan' : 'yellow') : durColor(ev.durationMs)
           return (
-            <Box key={ev.id} flexDirection="column">
-              <Text
-                color={color}
-                bold={activeEv && isAgent}
-                dimColor={!activeEv && color == null}
-              >
-                {arrow}{ev.name.slice(0, 14).padEnd(14)}{durStr}{lbl}
-              </Text>
-              {lineBar !== null && (
-                <Box paddingLeft={3}>
-                  <Text color={isAgent ? 'cyan' : PINK} dimColor>{lineBar}</Text>
-                </Box>
-              )}
-            </Box>
+            <Text key={ev.id} color={color} bold={isActive && isAgent} dimColor={!isActive && color == null}>
+              {arrow}{ev.name.slice(0, 14).padEnd(14)}{dur}{lbl}
+            </Text>
           )
         })}
 
-        {olderCnt > 0 && (
-          <Text color={ORANGE} dimColor>{`  ↓ ${olderCnt} older  (/activity-up)`}</Text>
-        )}
+        {olderCnt > 0 && <Text color={ORANGE} dimColor>  ↓ {olderCnt} older</Text>}
 
       </Box>
     )
