@@ -1,4 +1,4 @@
-# activity-watch
+# activity-watch - DONT USE THIS IS HOT GARBAGE GOING TO BUILD SOMETHING ELSE I HATE VIBE CODING
 
 A Claude Code mod that opens a live **Activity** pane showing every tool call and agent spawn as it happens, with a status line entry for whatever is currently running.
 
